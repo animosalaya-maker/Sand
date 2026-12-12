@@ -6,7 +6,6 @@ local.properties
 *.apk
 *.aab
 *.jks
-*.keystore
 app/src/main/assets/model-tr/
 app/src/main/assets/speaker.onnx
 build.log
