@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import business.alaya.sanad.audio.Audio
 import business.alaya.sanad.audio.SpeakerVerifier
+import business.alaya.sanad.audio.WakeModel
 import business.alaya.sanad.audio.WakeWordService
 import business.alaya.sanad.core.Prefs
 import business.alaya.sanad.ui.Ui.dp
@@ -35,6 +36,7 @@ class EnrollActivity : AppCompatActivity() {
         "سند، شغّلي الكشاف لو سمحتي"
     )
     private val embs = mutableListOf<FloatArray>()
+    private val raws = mutableListOf<ShortArray>()
     private var busy = false
     private var testMode = false
 
@@ -150,15 +152,40 @@ class EnrollActivity : AppCompatActivity() {
             if (testMode) {
                 val w = SpeakerVerifier.cosine(emb, Prefs.emb(this@EnrollActivity, Prefs.WAKE_EMB)!!)
                 val ok = w >= Prefs.wakeThreshold(this@EnrollActivity)
-                hintView.text = (if (ok) "✅ هاد صوتك" else "❌ ما عرفته") + "  (تطابق ${String.format("%.2f", w)})" +
+                val wake = withContext(Dispatchers.Default) {
+                    try {
+                        val q = WakeModel.get(applicationContext).clip(audio)
+                        WakeModel.loadTemplates(applicationContext)?.let { (ts, thr) ->
+                            (ts.minOfOrNull { WakeModel.dtw(it, q) } ?: 9f) <= thr
+                        }
+                    } catch (_: Exception) { null }
+                }
+                hintView.text = (if (wake == true) "✅ سمع «يا سند»" else "❌ ما التقط «يا سند»") + "\n" +
+                    (if (ok) "✅ هاد صوتك" else "❌ ما عرفه صوتك") + "  (تطابق ${String.format("%.2f", w)})" +
                     "\nخلّي حدا تاني يجرّب لتشوف إنو بيرفضه"
             } else {
                 embs.add(emb)
+                raws.add(audio)
                 if (embs.size == prompts.size) {
+                    hintView.text = "عم علّم سند كلمة «يا سند»…"
+                    val ok = withContext(Dispatchers.Default) {
+                        try {
+                            val wm = WakeModel.get(applicationContext)
+                            val tpl = raws.take(4).map { wm.clip(it) }
+                            val neg = listOf(wm.clip(raws[6]))
+                            val thr = WakeModel.calibrate(tpl, neg)
+                            WakeModel.save(applicationContext, tpl, thr)
+                            true
+                        } catch (e: Exception) {
+                            runOnUiThread { hintView.text = "مشكلة: ${e.message}" }
+                            false
+                        }
+                    }
+                    if (!ok) { done(); return@launch }
                     Prefs.setEmb(this@EnrollActivity, Prefs.WAKE_EMB, SpeakerVerifier.mean(embs.take(4)))
                     Prefs.setEmb(this@EnrollActivity, Prefs.VOICE_EMB, SpeakerVerifier.mean(embs))
                     testMode = true
-                    hintView.text = "انحفظت بصمة صوتك 👍"
+                    hintView.text = "انحفظت بصمة صوتك وتعلّم «يا سند» 👍"
                 } else {
                     hintView.text = "تمام 👍"
                 }

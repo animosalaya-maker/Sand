@@ -17,10 +17,6 @@ import business.alaya.sanad.SanadApp
 import business.alaya.sanad.core.Logbook
 import business.alaya.sanad.core.Pipeline
 import business.alaya.sanad.ui.MainActivity
-import org.json.JSONObject
-import org.vosk.Model
-import org.vosk.Recognizer
-import org.vosk.android.StorageService
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -32,7 +28,6 @@ class WakeWordService : Service() {
         @Volatile var running = false
             private set
         private val holds = AtomicInteger(0)
-        private val WAKE = Regex("ya sanat")
 
         fun start(c: Context) {
             ContextCompat.startForegroundService(c, Intent(c, WakeWordService::class.java))
@@ -50,7 +45,6 @@ class WakeWordService : Service() {
     @Volatile private var stopFlag = false
     @Volatile private var busy = false
     private var worker: Thread? = null
-    private var model: Model? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -72,7 +66,7 @@ class WakeWordService : Service() {
         }
         running = true
         stopFlag = false
-        if (worker == null) loadModel()
+        if (worker == null) worker = thread(name = "sanad-wake") { loop() }
         return START_STICKY
     }
 
@@ -93,35 +87,30 @@ class WakeWordService : Service() {
         return NotificationCompat.Builder(this, SanadApp.CH_LISTEN)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("سند عم يسمعك")
-            .setContentText("قول «يا سند» وبعدها الأمر")
+            .setContentText("قول «يا سند» واستنى التيت")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(0, "إيقاف", stop)
             .build()
     }
 
-    private fun loadModel() {
-        worker = Thread {}
-        StorageService.unpack(this, "model-tr", "model",
-            { m ->
-                model = m
-                worker = thread(name = "sanad-wake") { loop(m) }
-            },
-            { e ->
-                Logbook.add("ما قدرت حمّل موديل النداء: ${e.message}")
-                worker = null
-            })
-    }
-
-    private fun loop(m: Model) {
-        val grammar = "[\"ya sanat\", \"[unk]\"]"
-        val rec = Recognizer(m, Audio.RATE.toFloat(), grammar)
-        val ring = ShortRing(Audio.RATE * 3)
-        val buf = ShortArray(1600)
-        var ar: AudioRecord? = null
-        try { SpeakerVerifier.get(applicationContext) } catch (e: Exception) {
-            Logbook.add("مشكلة بموديل بصمة الصوت: ${e.message}")
+    private fun loop() {
+        val detector = try {
+            SpeakerVerifier.get(applicationContext)
+            WakeDetector(applicationContext)
+        } catch (e: Exception) {
+            Logbook.add("مشكلة بموديلات الصوت: ${e.message}")
+            worker = null
+            return
         }
+        if (!detector.ready) {
+            Logbook.add("لازم تسجّل بصمة صوتك من جديد لحتى يتعلّم «يا سند»")
+            worker = null
+            return
+        }
+        val ring = ShortRing(Audio.RATE * 3)
+        val buf = ShortArray(WakeModel.CHUNK)
+        var ar: AudioRecord? = null
         Logbook.add("سند جاهز — قول «يا سند» واستنى التيت")
         try {
             while (!stopFlag) {
@@ -144,23 +133,26 @@ class WakeWordService : Service() {
                         continue
                     }
                     cur.startRecording()
-                    rec.reset()
+                    detector.reset()
                     ar = cur
                 }
-                val n = cur.read(buf, 0, buf.size)
-                if (n < 0) {
+                // منقرا 80 ملي ثانية كاملة
+                var got = 0
+                while (got < buf.size) {
+                    val n = cur.read(buf, got, buf.size - got)
+                    if (n < 0) break
+                    got += n
+                }
+                if (got < buf.size) {
                     cur.release()
                     ar = null
                     continue
                 }
-                if (n == 0) continue
-                ring.write(buf, n)
-                val isFinal = rec.acceptWaveForm(buf, n)
-                val txt = if (isFinal) JSONObject(rec.result).optString("text")
-                else JSONObject(rec.partialResult).optString("partial")
-                if (WAKE.containsMatchIn(txt)) {
-                    rec.reset()
-                    onWake(cur, ring)
+                ring.write(buf, buf.size)
+                if (detector.feed(buf)) {
+                    busy = true
+                    val wakeAudio = ring.last(Audio.RATE * 2)
+                    Pipeline.onWake(applicationContext, wakeAudio, null) { busy = false }
                 }
             }
         } catch (e: Exception) {
@@ -170,16 +162,7 @@ class WakeWordService : Service() {
                 try { it.stop() } catch (_: Exception) {}
                 it.release()
             }
-            rec.close()
             worker = null
         }
-    }
-
-    @Suppress("UNUSED_PARAMETER")
-    private fun onWake(ar: AudioRecord, ring: ShortRing) {
-        busy = true
-        val wakeAudio = ring.last(Audio.RATE * 2)
-        // منسكّر المايك فوراً، وجوجل بيسمع الأمر مباشرة
-        Pipeline.onWake(applicationContext, wakeAudio, null) { busy = false }
     }
 }

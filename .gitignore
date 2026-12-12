@@ -10,3 +10,4 @@ local.properties
 app/src/main/assets/model-tr/
 app/src/main/assets/speaker.onnx
 build.log
+app/src/main/assets/oww_*.onnx

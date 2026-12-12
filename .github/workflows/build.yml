@@ -25,14 +25,11 @@ jobs:
         run: |
           set -e
           mkdir -p app/src/main/assets
-          curl -fsSL -o /tmp/tr.zip https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
-          mkdir -p /tmp/tr && unzip -q /tmp/tr.zip -d /tmp/tr
-          rm -rf app/src/main/assets/model-tr
-          mv /tmp/tr/*/ app/src/main/assets/model-tr
-          echo "tr-0.3-v1" > app/src/main/assets/model-tr/uuid
+          curl -fsSL -o app/src/main/assets/oww_mel.onnx https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/melspectrogram.onnx
+          curl -fsSL -o app/src/main/assets/oww_emb.onnx https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/embedding_model.onnx
           curl -fsSL -o app/src/main/assets/speaker.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx" \
             || curl -fsSL -o app/src/main/assets/speaker.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
-          ls -la app/src/main/assets app/src/main/assets/model-tr
+          ls -la app/src/main/assets
 
       - name: Build
         shell: bash

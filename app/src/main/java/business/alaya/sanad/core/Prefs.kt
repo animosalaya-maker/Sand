@@ -37,5 +37,6 @@ object Prefs {
     fun listening(c: Context) = bool(c, "listen", false)
     fun geminiKey(c: Context) = str(c, "gemini", "").trim()
 
-    fun enrolled(c: Context) = emb(c, WAKE_EMB) != null && emb(c, VOICE_EMB) != null
+    fun enrolled(c: Context) = emb(c, WAKE_EMB) != null && emb(c, VOICE_EMB) != null &&
+        java.io.File(c.filesDir, "wake_templates.bin").exists()
 }
