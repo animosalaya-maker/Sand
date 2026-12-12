@@ -29,8 +29,11 @@ object Prefs {
 
     /** 0..100 — كل ما زاد الرقم كل ما صار أدق برفض الأصوات الغريبة */
     fun strictness(c: Context) = int(c, "strict", 50)
-    fun wakeThreshold(c: Context) = 0.30f + strictness(c) / 100f * 0.40f
-    fun voiceThreshold(c: Context) = wakeThreshold(c) - 0.10f
+    private fun adj(c: Context) = (strictness(c) - 50) / 100f * 0.2f
+    /** الحد محسوب من صوتك انت وقت التسجيل */
+    fun wakeThreshold(c: Context) = sp(c).getFloat("thr_wake", 0.35f) + adj(c)
+    fun voiceThreshold(c: Context) = sp(c).getFloat("thr_voice", 0.28f) + adj(c)
+    fun setFloat(c: Context, key: String, v: Float) = sp(c).edit().putFloat(key, v).apply()
 
     fun fingerprint(c: Context) = bool(c, "fp", true)
     fun announceReject(c: Context) = bool(c, "announce", true)

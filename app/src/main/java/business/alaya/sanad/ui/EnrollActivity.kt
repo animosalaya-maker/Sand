@@ -160,9 +160,9 @@ class EnrollActivity : AppCompatActivity() {
                         }
                     } catch (_: Exception) { null }
                 }
-                hintView.text = (if (wake == true) "✅ سمع «يا سند»" else "❌ ما التقط «يا سند»") + "\n" +
-                    (if (ok) "✅ هاد صوتك" else "❌ ما عرفه صوتك") + "  (تطابق ${String.format("%.2f", w)})" +
-                    "\nخلّي حدا تاني يجرّب لتشوف إنو بيرفضه"
+                business.alaya.sanad.core.Logbook.add("تجربة: النداء=${wake} تطابق=${String.format("%.2f", w)} الحد=${String.format("%.2f", Prefs.wakeThreshold(this@EnrollActivity))}")
+                hintView.text = (if (wake == true) "✅ سمعت «يا سند»" else "⚠️ ما التقطت «يا سند» منيح، قولها متل وقت التسجيل") + "\n" +
+                    (if (ok) "✅ عرفت صوتك" else "⚠️ ما عرفت صوتك، جرّب كمان مرة أو عيد التسجيل")
             } else {
                 embs.add(emb)
                 raws.add(audio)
@@ -184,8 +184,10 @@ class EnrollActivity : AppCompatActivity() {
                     if (!ok) { done(); return@launch }
                     Prefs.setEmb(this@EnrollActivity, Prefs.WAKE_EMB, SpeakerVerifier.mean(embs.take(4)))
                     Prefs.setEmb(this@EnrollActivity, Prefs.VOICE_EMB, SpeakerVerifier.mean(embs))
+                    Prefs.setFloat(this@EnrollActivity, "thr_wake", personalThr(embs.take(4), 0.20f, 0.55f))
+                    Prefs.setFloat(this@EnrollActivity, "thr_voice", personalThr(embs, 0.15f, 0.50f))
                     testMode = true
-                    hintView.text = "انحفظت بصمة صوتك وتعلّم «يا سند» 👍"
+                    hintView.text = "✅ حفظت صوتك وصرت استعمله\nإذا بدك جرّب: اكبس «جرّب» وقول «يا سند»"
                 } else {
                     hintView.text = "تمام 👍"
                 }
@@ -193,6 +195,15 @@ class EnrollActivity : AppCompatActivity() {
             showStep()
             done()
         }
+    }
+
+    /** حد القبول حسب صوتك: أقل تشابه بين تسجيلاتك ناقص هامش */
+    private fun personalThr(list: List<FloatArray>, lo: Float, hi: Float): Float {
+        val sims = list.indices.map { i ->
+            val others = list.filterIndexed { j, _ -> j != i }
+            SpeakerVerifier.cosine(list[i], SpeakerVerifier.mean(others))
+        }
+        return ((sims.minOrNull() ?: 0.5f) - 0.15f).coerceIn(lo, hi)
     }
 
     private fun done() {
