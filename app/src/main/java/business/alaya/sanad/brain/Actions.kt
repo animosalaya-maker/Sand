@@ -31,7 +31,8 @@ object Actions {
 
     suspend fun run(c: Context, a: JSONObject): String? = try {
         when (a.optString("type")) {
-            "call" -> call(c, a.optString("to"))
+            "call" -> call(c, a.optString("to"), a.optBoolean("speaker", true))
+            "whatsapp_call" -> whatsappCall(c, a.optString("to"), a.optBoolean("video", false), a.optBoolean("speaker", true))
             "sms" -> sms(c, a.optString("to"), a.optString("text"))
             "whatsapp" -> whatsapp(c, a.optString("to"), a.optString("text"))
             "open_app" -> openApp(c, list(a, "names", "name"))
@@ -90,15 +91,53 @@ object Actions {
     private fun granted(c: Context, p: String) =
         ContextCompat.checkSelfPermission(c, p) == PackageManager.PERMISSION_GRANTED
 
-    private fun call(c: Context, to: String): String? {
-        val hit = Contacts.resolve(c, to) ?: return "ما لقيت $to بجهات الاتصال"
-        val uri = Uri.parse("tel:" + Uri.encode(hit.number))
-        val action = if (granted(c, Manifest.permission.CALL_PHONE)) Intent.ACTION_CALL else Intent.ACTION_DIAL
-        return start(c, Intent(action, uri))
+    private suspend fun call(c: Context, to: String, speaker: Boolean): String? {
+        val hit = Contacts.resolve(c, to) ?: return notFound(to)
+        val uri = Uri.fromParts("tel", hit.number, null)
+        if (!granted(c, Manifest.permission.CALL_PHONE)) return start(c, Intent(Intent.ACTION_DIAL, uri))
+        try {
+            val tm = c.getSystemService(android.telecom.TelecomManager::class.java)
+            val extras = android.os.Bundle().apply {
+                putBoolean(android.telecom.TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, speaker)
+            }
+            tm.placeCall(uri, extras)
+        } catch (_: Exception) {
+            start(c, Intent(Intent.ACTION_CALL, uri)
+                .putExtra(android.telecom.TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, speaker))?.let { return it }
+        }
+        if (speaker) {
+            delay(2500)
+            SanadAccessibility.click(SPEAKER_LABELS)
+        }
+        return null
+    }
+
+    private val SPEAKER_LABELS = listOf("Hoparlör", "Speaker", "مكبر الصوت", "السماعة الخارجية", "Speakerphone")
+
+    private fun notFound(to: String) =
+        "ما لقيت $to بجهات الاتصال. فيك تضيف اسم خاص من إعدادات سند"
+
+    private suspend fun whatsappCall(c: Context, to: String, video: Boolean, speaker: Boolean): String? {
+        val name = Contacts.resolve(c, to)?.name ?: Contacts.alias(c, to)
+        val id = Contacts.whatsappDataId(c, name, video) ?: return "ما لقيت $to على واتساب"
+        val mime = if (video) "vnd.android.cursor.item/vnd.com.whatsapp.video.call"
+        else "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+        val i = Intent(Intent.ACTION_VIEW).setDataAndType(
+            Uri.parse("content://com.android.contacts/data/$id"), mime
+        ).setPackage("com.whatsapp")
+        start(c, i)?.let { return it }
+        // أحياناً واتساب بيسأل «اتصال؟» — منكبس تأكيد
+        delay(1500)
+        SanadAccessibility.click(listOf("Ara", "Call", "اتصال", "Görüntülü ara", "Video call", "مكالمة فيديو"))
+        if (speaker && !video) {
+            delay(2500)
+            SanadAccessibility.click(SPEAKER_LABELS)
+        }
+        return null
     }
 
     private fun sms(c: Context, to: String, text: String): String? {
-        val hit = Contacts.resolve(c, to) ?: return "ما لقيت $to بجهات الاتصال"
+        val hit = Contacts.resolve(c, to) ?: return notFound(to)
         if (!granted(c, Manifest.permission.SEND_SMS)) {
             return start(c, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(hit.number))).putExtra("sms_body", text))
         }
@@ -111,7 +150,7 @@ object Actions {
     private fun legacySms(): SmsManager = SmsManager.getDefault()
 
     private fun whatsapp(c: Context, to: String, text: String): String? {
-        val hit = Contacts.resolve(c, to) ?: return "ما لقيت $to بجهات الاتصال"
+        val hit = Contacts.resolve(c, to) ?: return notFound(to)
         val num = Contacts.intl(hit.number)
         val uri = Uri.parse("https://api.whatsapp.com/send?phone=$num&text=" + Uri.encode(text))
         if (text.isNotBlank()) SanadAccessibility.whatsappSendAt = System.currentTimeMillis()
@@ -128,7 +167,21 @@ object Actions {
         c.packageManager.getPackageInfo(pkg, 0); true
     } catch (_: Exception) { false }
 
-    fun findApp(c: Context, names: List<String>): String? {
+    private val appAliases = mapOf(
+        "جوجل" to "google", "غوغل" to "google", "قوقل" to "google", "واتساب" to "whatsapp", "واتس" to "whatsapp",
+        "يوتيوب" to "youtube", "انستغرام" to "instagram", "انستا" to "instagram", "انستقرام" to "instagram",
+        "فيسبوك" to "facebook", "فيس" to "facebook", "تيك توك" to "tiktok", "تيكتوك" to "tiktok",
+        "كروم" to "chrome", "خرايط" to "maps", "خرائط" to "maps", "الخرايط" to "maps", "كاميرا" to "camera",
+        "الكاميرا" to "camera", "صور" to "photos", "الصور" to "photos", "المعرض" to "gallery", "رسائل" to "messages",
+        "الرسائل" to "messages", "تلغرام" to "telegram", "تيليجرام" to "telegram", "سناب" to "snapchat",
+        "سناب شات" to "snapchat", "حاسبه" to "calculator", "الحاسبه" to "calculator", "تقويم" to "calendar",
+        "بلاي" to "vending", "متجر بلاي" to "vending", "جيميل" to "gmail", "سبوتيفاي" to "spotify",
+        "نتفليكس" to "netflix", "الساعه" to "clock", "الهاتف" to "dialer", "تويتر" to "twitter", "اكس" to "twitter",
+        "ديسكورد" to "discord", "شات جي بي تي" to "chatgpt", "تريندول" to "trendyol", "كلود" to "claude"
+    )
+
+    fun findApp(c: Context, names0: List<String>): String? {
+        val names = names0.flatMap { n -> listOfNotNull(n, appAliases[Brain.norm(n)]) }
         val pm = c.packageManager
         val apps = pm.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0

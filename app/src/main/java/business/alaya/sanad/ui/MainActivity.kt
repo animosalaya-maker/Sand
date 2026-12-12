@@ -132,6 +132,22 @@ class MainActivity : AppCompatActivity() {
         set.addView(check("يحكي «عذراً» إذا حدا غيرك حكى معه", Prefs.announceReject(this)) {
             Prefs.setBool(this, "announce", it)
         })
+        set.addView(Ui.text(this, "أسماء خاصة (كل سطر: الكلمة = الاسم بجهات الاتصال)", 16f, Ui.GOLD, true).also {
+            it.setPadding(0, dp(this, 12), 0, 0)
+        })
+        val aliasEdit = EditText(this).apply {
+            setText(Prefs.str(this@MainActivity, "aliases", ""))
+            hint = "زوجتي = أم سمرة\nأخي = أحمد"
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.MUTED)
+            minLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        set.addView(aliasEdit)
+        set.addView(Ui.button(this, "حفظ الأسماء", false) {
+            Prefs.setStr(this, "aliases", aliasEdit.text.toString())
+            Toast.makeText(this, "انحفظت", Toast.LENGTH_SHORT).show()
+        })
         set.addView(Ui.text(this, "مفتاح Gemini (اختياري — بدونه بيستعمل ذكاء اصطناعي مجاني)", 13f, Ui.MUTED).also {
             it.setPadding(0, dp(this, 10), 0, 0)
         })

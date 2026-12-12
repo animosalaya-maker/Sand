@@ -9,7 +9,51 @@ import androidx.core.content.ContextCompat
 object Contacts {
     data class Hit(val name: String, val number: String)
 
-    fun resolve(c: Context, who: String): Hit? {
+    /** الأسماء الخاصة من الإعدادات: «زوجتي = أم سمرة» */
+    fun alias(c: Context, who: String): String {
+        val q = Brain.norm(who).removePrefix("ل").trim()
+        val lines = business.alaya.sanad.core.Prefs.str(c, "aliases", "").lines()
+        for (l in lines) {
+            val parts = l.split('=', ':')
+            if (parts.size < 2) continue
+            val k = Brain.norm(parts[0])
+            if (k.isNotBlank() && (k == q || k == Brain.norm(who) || q.contains(k))) return parts[1].trim()
+        }
+        return who
+    }
+
+    /** رقم المحادثة/الاتصال بواتساب لجهة الاتصال (id + نوع) */
+    fun whatsappDataId(c: Context, name: String, video: Boolean): Long? {
+        if (ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CONTACTS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return null
+        val mime = if (video) "vnd.android.cursor.item/vnd.com.whatsapp.video.call"
+        else "vnd.android.cursor.item/vnd.com.whatsapp.voip.call"
+        val q = Brain.norm(name)
+        var best: Long? = null
+        var bestScore = 0
+        c.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.Data._ID, ContactsContract.Data.DISPLAY_NAME),
+            ContactsContract.Data.MIMETYPE + "=?", arrayOf(mime), null
+        )?.use { cur ->
+            while (cur.moveToNext()) {
+                val n = Brain.norm(cur.getString(1) ?: continue)
+                val score = when {
+                    n == q -> 100
+                    n.startsWith(q) -> 80
+                    n.contains(q) -> 60
+                    q.contains(n) && n.length >= 3 -> 50
+                    else -> 0
+                }
+                if (score > bestScore) { bestScore = score; best = cur.getLong(0) }
+            }
+        }
+        return best
+    }
+
+    fun resolve(c: Context, who0: String): Hit? {
+        val who = alias(c, who0)
         val digits = who.filter { it.isDigit() || it == '+' }
         if (digits.count { it.isDigit() } >= 6) return Hit(who, digits)
         if (ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CONTACTS) !=

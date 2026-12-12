@@ -59,6 +59,21 @@ object Brain {
             val t = java.text.SimpleDateFormat("h:mm", Locale.US).format(java.util.Date())
             return Plan("الساعة $t", emptyList())
         }
+        // «افتح واتساب واتصل على زوجتي فيديو» ← منبلّش من كلمة اتصل
+        val ci = n.indexOf("اتصل")
+        val nCall = if (ci > 0) n.substring(ci) else n
+        Regex("^(اتصل|اتصلي|دق|دقي|رن|رني)\\s*(ب|على|علي|عل|ل)?\\s*(.+)$").find(nCall)?.let { m ->
+            var who = m.groupValues[3]
+            val wa = Regex("واتساب|واتس|whatsapp").containsMatchIn(n)
+            val video = Regex("فيديو|video|görüntülü").containsMatchIn(n)
+            who = who.replace(Regex("(ع|على|عال|بال|ب)?\\s*(ال)?(واتساب|واتس|whatsapp)|(اتصال)?\\s*(ال)?فيديو|سبيكر|بالسبيكر|مكالمه"), " ")
+                .replace(Regex("\\s+"), " ").trim()
+            if (who.isNotBlank()) {
+                return if (wa || video) Plan(if (video) "عم اتصل فيديو" else "عم اتصل واتساب",
+                    listOf(obj("type" to "whatsapp_call", "to" to who, "video" to video, "speaker" to true)))
+                else Plan("عم اتصل", listOf(obj("type" to "call", "to" to who, "speaker" to true)))
+            }
+        }
         Regex("^(افتح|افتحلي|فتحلي|شغل|شغلي|aç)\\s+(.+)$").find(n)?.let { m ->
             val name = m.groupValues[2].removePrefix("ال").trim()
             if (Actions.findApp(c, listOf(m.groupValues[2], name)) != null)
@@ -163,7 +178,8 @@ Rules:
 - Never invent results of actions (e.g. weather): the weather action speaks the real numbers itself, so "say" can be empty for it.
 
 Available actions:
-{"type":"call","to":"name or number"}
+{"type":"call","to":"name or number","speaker":true}   (speaker is ON by default, the owner wants speakerphone)
+{"type":"whatsapp_call","to":"name","video":false,"speaker":true}   (WhatsApp voice or video call)
 {"type":"sms","to":"name or number","text":"message"}
 {"type":"whatsapp","to":"name or number","text":"message"}
 {"type":"open_app","names":["WhatsApp","واتساب"]}   (give English + local names)

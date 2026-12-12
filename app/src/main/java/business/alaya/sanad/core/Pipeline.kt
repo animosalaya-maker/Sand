@@ -7,6 +7,8 @@ import business.alaya.sanad.audio.SpeakerVerifier
 import business.alaya.sanad.audio.Transcriber
 import business.alaya.sanad.brain.Actions
 import business.alaya.sanad.brain.Brain
+import business.alaya.sanad.audio.WakeWordService
+import business.alaya.sanad.ui.AssistActivity
 import business.alaya.sanad.ui.ConfirmActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +49,14 @@ object Pipeline {
             reject(c)
             return
         }
+        // منفتح شاشة سند الصغيرة لتكتب شو طلبت وجاري التنفيذ
+        WakeWordService.hold()
+        AssistActivity.fromWake(c)
+        delay(1500)
+        if (AssistActivity.alive) return
+        // ما قدر يفتح الشاشة (أندرويد منعها) — منكمّل بالخلفية
+        WakeWordService.release()
+        Logbook.add("ما قدرت افتح شاشة سند — فعّل «الظهور فوق التطبيقات»")
         val text = listen(c) ?: return
         execute(c, text)
     }
@@ -82,9 +92,10 @@ object Pipeline {
 
     private val sensitive = setOf("sms", "whatsapp")
 
-    suspend fun execute(c: Context, text: String): String {
+    suspend fun execute(c: Context, text: String, show: ((String) -> Unit)? = null): String {
         Logbook.add("👤 $text")
         val plan = Brain.think(c, text)
+        if (plan.say.isNotBlank()) show?.invoke(plan.say)
         val extra = StringBuilder()
         for (a in plan.actions) {
             if (Prefs.fingerprint(c) && a.optString("type") in sensitive) {
@@ -99,6 +110,7 @@ object Pipeline {
         }
         val say = (plan.say + extra).trim()
         Logbook.add("🤖 $say")
+        show?.invoke(say)
         Voice.say(say)
         return say
     }
