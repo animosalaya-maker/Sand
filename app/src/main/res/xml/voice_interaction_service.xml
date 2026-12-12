@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="business.alaya.sanad.assist.SanadRecognitionService"
+    android:sessionService="business.alaya.sanad.assist.SanadSessionService"
+    android:settingsActivity="business.alaya.sanad.ui.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />

@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+*.apk
+*.aab
+*.jks
+*.keystore
+app/src/main/assets/model-tr/
+app/src/main/assets/speaker.onnx
+build.log

@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Download voice models
+        shell: bash
+        run: |
+          set -e
+          mkdir -p app/src/main/assets
+          curl -fsSL -o /tmp/tr.zip https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
+          mkdir -p /tmp/tr && unzip -q /tmp/tr.zip -d /tmp/tr
+          rm -rf app/src/main/assets/model-tr
+          mv /tmp/tr/*/ app/src/main/assets/model-tr
+          echo "tr-0.3-v1" > app/src/main/assets/model-tr/uuid
+          curl -fsSL -o app/src/main/assets/speaker.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM%2B%2B.onnx" \
+            || curl -fsSL -o app/src/main/assets/speaker.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+          ls -la app/src/main/assets app/src/main/assets/model-tr
+
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle assembleDebug --stacktrace 2>&1 | tee build.log
+
+      - name: Report errors
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^e: |error:|What went wrong|> .*failed|Could not|Unresolved|AAPT" build.log | head -50 | while IFS= read -r l; do echo "::error::${l//::/ }"; done
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: sanad-debug
+          path: app/build/outputs/apk/debug/*.apk
