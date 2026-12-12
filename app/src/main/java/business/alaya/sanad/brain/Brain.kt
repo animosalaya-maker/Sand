@@ -35,7 +35,7 @@ object Brain {
 
     suspend fun think(c: Context, raw: String): Plan {
         val text = stripWake(raw).ifBlank { raw }
-        quick(text)?.let { return it }
+        quick(c, text)?.let { return it }
         val reply = try {
             withContext(Dispatchers.IO) { llm(c, text) }
         } catch (e: Exception) {
@@ -49,8 +49,21 @@ object Brain {
     }
 
     /** أوامر سريعة بدون إنترنت */
-    private fun quick(text: String): Plan? {
+    private fun quick(c: Context, text: String): Plan? {
         val n = norm(text)
+        fun settings(page: String) = Plan("حاضر", listOf(obj("type" to "open_settings", "page" to page)))
+        if (Regex("خيارات المطور|اعدادات المطور|developer|gelistirici|geliştirici").containsMatchIn(n)) return settings("developer")
+        if (Regex("^(افتح|افتحلي|فوت|فوتني)?\\s*(ع|على|عال)?\\s*(ال)?(اعدادات|ayarlar)( الواي فاي| wifi)?$").matches(n))
+            return settings(if (n.contains("واي") || n.contains("wifi")) "wifi" else "main")
+        if (Regex("(كم الساعه|الساعه كم|قديش الساعه|saat kac|saat kaç)").containsMatchIn(n)) {
+            val t = java.text.SimpleDateFormat("h:mm", Locale.US).format(java.util.Date())
+            return Plan("الساعة $t", emptyList())
+        }
+        Regex("^(افتح|افتحلي|فتحلي|شغل|شغلي|aç)\\s+(.+)$").find(n)?.let { m ->
+            val name = m.groupValues[2].removePrefix("ال").trim()
+            if (Actions.findApp(c, listOf(m.groupValues[2], name)) != null)
+                return Plan("حاضر", listOf(obj("type" to "open_app", "names" to JSONArray().put(m.groupValues[2]).put(name))))
+        }
         if (Regex("كشاف|فلاش|ضو الكاميرا|fener|flaş|flash").containsMatchIn(n)) {
             val off = Regex("طفي|اطفي|سكر|بطل|وقف|kapat").containsMatchIn(n)
             return Plan(

@@ -16,7 +16,7 @@ object Http {
     private fun req(url: String, body: String?, headers: Map<String, String>): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
-        c.readTimeout = 40000
+        c.readTimeout = 20000
         c.setRequestProperty("User-Agent", "Sanad/1.0 (Android)")
         headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
         if (body != null) {

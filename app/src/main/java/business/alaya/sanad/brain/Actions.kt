@@ -128,7 +128,7 @@ object Actions {
         c.packageManager.getPackageInfo(pkg, 0); true
     } catch (_: Exception) { false }
 
-    private fun findApp(c: Context, names: List<String>): String? {
+    fun findApp(c: Context, names: List<String>): String? {
         val pm = c.packageManager
         val apps = pm.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0

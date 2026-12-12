@@ -119,7 +119,10 @@ class WakeWordService : Service() {
         val ring = ShortRing(Audio.RATE * 3)
         val buf = ShortArray(1600)
         var ar: AudioRecord? = null
-        Logbook.add("سند جاهز — قول «يا سند»")
+        try { SpeakerVerifier.get(applicationContext) } catch (e: Exception) {
+            Logbook.add("مشكلة بموديل بصمة الصوت: ${e.message}")
+        }
+        Logbook.add("سند جاهز — قول «يا سند» واستنى التيت")
         try {
             while (!stopFlag) {
                 if (busy || holds.get() > 0) {
@@ -172,16 +175,11 @@ class WakeWordService : Service() {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun onWake(ar: AudioRecord, ring: ShortRing) {
         busy = true
         val wakeAudio = ring.last(Audio.RATE * 2)
-        // إذا كمّل حكي بعد «يا سند» منسجّل الأمر مباشرة
-        val cmd = if (Build.VERSION.SDK_INT >= 33) {
-            Audio.recordUtterance(
-                ar, preRoll = ring.last(Audio.RATE * 3 / 10),
-                waitMs = 1500, maxMs = 9000, silenceMs = 900
-            )
-        } else null
-        Pipeline.onWake(applicationContext, wakeAudio, cmd) { busy = false }
+        // منسكّر المايك فوراً، وجوجل بيسمع الأمر مباشرة
+        Pipeline.onWake(applicationContext, wakeAudio, null) { busy = false }
     }
 }

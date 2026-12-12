@@ -28,6 +28,9 @@ object Transcriber {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, "business.alaya.sanad")
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+        putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
     }
 
     private fun listener(onDone: (String?) -> Unit, onPartial: ((String) -> Unit)?) =
@@ -38,6 +41,7 @@ object Transcriber {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
+                lastError = error
                 Logbook.add("التعرف على الكلام: رمز $error")
                 onDone(null)
             }
@@ -51,8 +55,20 @@ object Transcriber {
             override fun onEvent(eventType: Int, params: Bundle?) {}
         }
 
-    /** بيسمع مباشرة من المايك */
-    suspend fun live(c: Context, lang: String, onPartial: ((String) -> Unit)? = null): String? =
+    @Volatile private var lastError = 0
+
+    /** بيسمع مباشرة من المايك — وإذا اللهجة مو مدعومة بيجرّب العربي العام */
+    suspend fun live(c: Context, lang: String, onPartial: ((String) -> Unit)? = null): String? {
+        lastError = 0
+        val r = liveOnce(c, lang, onPartial)
+        if (r == null && (lastError == 12 || lastError == 13) && lang != "ar-SA") {
+            Logbook.add("اللغة $lang مو مدعومة — عم جرّب ar-SA")
+            return liveOnce(c, if (lang.startsWith("tr")) "tr-TR" else "ar-SA", onPartial)
+        }
+        return r
+    }
+
+    private suspend fun liveOnce(c: Context, lang: String, onPartial: ((String) -> Unit)?): String? =
         withContext(Dispatchers.Main) {
             if (!SpeechRecognizer.isRecognitionAvailable(c)) {
                 Logbook.add("ما في خدمة تعرّف على الكلام بالجهاز")

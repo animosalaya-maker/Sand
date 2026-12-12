@@ -1,8 +1,8 @@
 package business.alaya.sanad.core
 
 import android.content.Context
-import android.os.Build
-import business.alaya.sanad.audio.Audio
+import android.media.AudioManager
+import android.media.ToneGenerator
 import business.alaya.sanad.audio.SpeakerVerifier
 import business.alaya.sanad.audio.Transcriber
 import business.alaya.sanad.brain.Actions
@@ -11,18 +11,19 @@ import business.alaya.sanad.ui.ConfirmActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** المسار الكامل: نداء ← تأكد من الصوت ← كتابة ← فهم ← تنفيذ ← رد بالصوت */
+/** المسار: «يا سند» ← تأكد من صوتك (لحظة) ← تيت ← جوجل بيسمع مباشرة ← فهم ← تنفيذ ← رد */
 object Pipeline {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    fun onWake(c: Context, wake: ShortArray, cmd: ShortArray?, done: () -> Unit) {
+    fun onWake(c: Context, wake: ShortArray, @Suppress("UNUSED_PARAMETER") cmd: ShortArray?, done: () -> Unit) {
         scope.launch {
             try {
-                wakeFlow(c, wake, cmd)
+                wakeFlow(c, wake)
             } catch (e: Exception) {
                 Logbook.add("خطأ: ${e.message}")
             } finally {
@@ -33,33 +34,20 @@ object Pipeline {
 
     private fun fmt(f: Float) = String.format("%.2f", f)
 
-    private suspend fun wakeFlow(c: Context, wake: ShortArray, cmd: ShortArray?) {
+    private suspend fun wakeFlow(c: Context, wake: ShortArray) {
         if (!Prefs.enrolled(c)) {
             Voice.say("لازم تسجّل بصمة صوتك بالأول من تطبيق سند")
             return
         }
-        val v = withContext(Dispatchers.IO) { SpeakerVerifier.get(c) }
-        val s = withContext(Dispatchers.Default) { v.score(wake, Prefs.emb(c, Prefs.WAKE_EMB)!!) }
+        val s = withContext(Dispatchers.Default) {
+            SpeakerVerifier.get(c).score(wake, Prefs.emb(c, Prefs.WAKE_EMB)!!)
+        }
         Logbook.add("نداء — تطابق الصوت ${fmt(s)}")
         if (s < Prefs.wakeThreshold(c)) {
             reject(c)
             return
         }
-        var text: String? = null
-        if (cmd != null && cmd.size > Audio.RATE / 2) {
-            val s2 = withContext(Dispatchers.Default) { v.score(cmd, Prefs.emb(c, Prefs.VOICE_EMB)!!) }
-            Logbook.add("الأمر — تطابق الصوت ${fmt(s2)}")
-            if (s2 < Prefs.voiceThreshold(c)) {
-                reject(c)
-                return
-            }
-            if (Build.VERSION.SDK_INT >= 33) text = Transcriber.fromAudio(c, cmd, Prefs.lang(c))
-        }
-        if (text.isNullOrBlank()) {
-            Voice.say("نعم؟")
-            text = listenVerified(c)
-        }
-        if (text.isNullOrBlank()) return
+        val text = listen(c) ?: return
         execute(c, text)
     }
 
@@ -68,44 +56,28 @@ object Pipeline {
         if (Prefs.announceReject(c)) Voice.say("عذراً، بسمع أوامر صاحب الجهاز بس")
     }
 
-    /**
-     * بيسمع أمر وبيتأكد إنو صوت صاحب الجهاز قبل ما يكتبه.
-     * (أندرويد 12 ونازل: بيسمع مباشرة بدون فحص الصوت لأنو النظام ما بيسمح)
-     */
-    suspend fun listenVerified(c: Context, status: ((String) -> Unit)? = null): String? {
-        val lang = Prefs.lang(c)
-        if (Build.VERSION.SDK_INT < 33) return Transcriber.live(c, lang) { status?.invoke(it) }
-        val audio = withContext(Dispatchers.IO) {
-            val ar = Audio.newRecord()
-            try {
-                ar.startRecording()
-                Audio.recordUtterance(ar, waitMs = 6000)
-            } finally {
-                try { ar.stop() } catch (_: Exception) {}
-                ar.release()
-            }
+    /** تيت قصيرة يعني «احكي هلق» */
+    suspend fun beep() {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 120)
+            delay(170)
+            tg.release()
+        } catch (_: Exception) {
         }
-        if (audio == null) {
-            status?.invoke("ما سمعت شي")
-            return null
+    }
+
+    /** بيسمع الأمر مباشرة وبيكتبه وانت عم تحكي */
+    suspend fun listen(c: Context, status: ((String) -> Unit)? = null): String? {
+        Voice.stop()
+        beep()
+        status?.invoke("احكي…")
+        val t = Transcriber.live(c, Prefs.lang(c)) { status?.invoke(it) }
+        if (t.isNullOrBlank()) {
+            status?.invoke("ما سمعتك")
+            Logbook.add("ما التقط كلام")
         }
-        if (Prefs.enrolled(c)) {
-            val s = withContext(Dispatchers.Default) {
-                SpeakerVerifier.get(c).score(audio, Prefs.emb(c, Prefs.VOICE_EMB)!!)
-            }
-            Logbook.add("تطابق الصوت ${fmt(s)}")
-            if (s < Prefs.voiceThreshold(c)) {
-                status?.invoke("مو صوتك")
-                reject(c)
-                return null
-            }
-        }
-        status?.invoke("عم افهم…")
-        val t = Transcriber.fromAudio(c, audio, lang)
-        if (!t.isNullOrBlank()) return t
-        Logbook.add("الكتابة من التسجيل ما زبطت — عم اسمع مباشرة")
-        Voice.say("عيدها مرة كمان لو سمحت")
-        return Transcriber.live(c, lang) { status?.invoke(it) }
+        return t
     }
 
     private val sensitive = setOf("sms", "whatsapp")

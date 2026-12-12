@@ -55,8 +55,7 @@ class AssistActivity : AppCompatActivity() {
         }
         val app = applicationContext
         lifecycleScope.launch {
-            Voice.stop()
-            val text = Pipeline.listenVerified(app) { s -> runOnUiThread { status.text = s } }
+            val text = Pipeline.listen(app) { s -> runOnUiThread { status.text = s } }
             if (text.isNullOrBlank()) {
                 finish()
                 return@launch
